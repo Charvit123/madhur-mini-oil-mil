@@ -37,6 +37,15 @@ spring:
     virtual:
       enabled: true              # Java 21 virtual threads for request handling
 
+server:
+  error:
+    # Without this Spring Boot strips the "message" field from every error
+    # response, so the storefront could only ever show "Request failed (400)"
+    # instead of reasons like "Cash on delivery is available up to ₹5,000".
+    include-message: always
+    include-binding-errors: never
+    include-stacktrace: never
+
 management:
   endpoints:
     web:
@@ -73,6 +82,9 @@ app:
     key-id: ${RAZORPAY_KEY_ID:rzp_test_placeholder}
     key-secret: ${RAZORPAY_KEY_SECRET:placeholder_secret}
     webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
+    # Leave unset. Only for pointing the payment flow at a local stand-in
+    # server in tests — real traffic always goes to Razorpay's own API.
+    base-url: ${RAZORPAY_BASE_URL:https://api.razorpay.com/v1}
 
   cors:
     allowed-origin: ${FRONTEND_URL:}

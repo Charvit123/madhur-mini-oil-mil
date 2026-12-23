@@ -43,26 +43,26 @@ public class OilCategory {
     @CollectionTable(name = "oil_feature", joinColumns = @JoinColumn(name = "oil_id"))
     @Column(name = "feature", length = 300)
     @OrderColumn(name = "position")
-    private List<String> features = new ArrayList<>();
+    @Builder.Default private List<String> features = new ArrayList<>();
 
     @ElementCollection(fetch = FetchType.LAZY)
     @CollectionTable(name = "oil_benefit", joinColumns = @JoinColumn(name = "oil_id"))
     @OrderColumn(name = "position")
-    private List<Benefit> benefits = new ArrayList<>();
+    @Builder.Default private List<Benefit> benefits = new ArrayList<>();
 
     @ElementCollection(fetch = FetchType.LAZY)
     @CollectionTable(name = "oil_faq", joinColumns = @JoinColumn(name = "oil_id"))
     @OrderColumn(name = "position")
-    private List<Faq> faqs = new ArrayList<>();
+    @Builder.Default private List<Faq> faqs = new ArrayList<>();
 
-    @Column(name = "sort_order", nullable = false) private int sortOrder = 100;
-    @Column(nullable = false) private boolean active = true;
+    @Column(name = "sort_order", nullable = false) @Builder.Default private int sortOrder = 100;
+    @Column(nullable = false) @Builder.Default private boolean active = true;
 
     @Column(name = "meta_title", length = 200) private String metaTitle;
     @Column(name = "meta_description", length = 320) private String metaDescription;
 
-    @Column(name = "created_at", nullable = false, updatable = false) private Instant createdAt = Instant.now();
-    @Column(name = "updated_at", nullable = false) private Instant updatedAt = Instant.now();
+    @Column(name = "created_at", nullable = false, updatable = false) @Builder.Default private Instant createdAt = Instant.now();
+    @Column(name = "updated_at", nullable = false) @Builder.Default private Instant updatedAt = Instant.now();
     @PreUpdate void touch() { this.updatedAt = Instant.now(); }
 
     @Embeddable @Getter @Setter @NoArgsConstructor @AllArgsConstructor

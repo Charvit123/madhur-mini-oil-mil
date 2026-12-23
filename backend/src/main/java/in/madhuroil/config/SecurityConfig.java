@@ -45,7 +45,7 @@ import java.util.List;
  *  - GET  /api/orders/{id}               public — the confirmation page reads
  *                              this right after a guest places an order,
  *                              with no login step in between
- *  - GET  /api/orders/by-number/**       public, same reason
+ *  - GET  /api/orders/by-number/**       ROLE_ADMIN only (guessable number, carries PII)
  *  - POST /api/orders/{id}/verify-payment  public — called immediately after
  *                              a guest's Razorpay payment succeeds
  *  - GET  /api/orders/mine               authenticated — needs a real
@@ -84,7 +84,10 @@ public class SecurityConfig {
                 // otherwise match it too (both are one path segment deep).
                 .requestMatchers("/api/orders/mine").authenticated()
                 .requestMatchers(HttpMethod.POST, "/api/orders").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/orders/by-number/**").permitAll()
+                // By-number is admin-only: the 5-digit number is easy to guess, and the
+                // response carries the customer's name, phone and address. The public
+                // confirmation flow uses the unguessable UUID (GET /api/orders/{id}).
+                .requestMatchers(HttpMethod.GET, "/api/orders/by-number/**").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.POST, "/api/orders/*/verify-payment").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/orders/*").permitAll()
                 .requestMatchers("/api/orders/**").authenticated()

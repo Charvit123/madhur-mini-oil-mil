@@ -3,7 +3,6 @@ package in.madhuroil.order.repo;
 import in.madhuroil.order.domain.Order;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -15,6 +14,7 @@ import java.util.*;
 @Repository
 public interface OrderRepo extends JpaRepository<Order, UUID> {
     Optional<Order> findByOrderNumber(String orderNumber);
+    boolean existsByOrderNumber(String orderNumber);
     Page<Order> findByCustomerIdOrderByPlacedAtDesc(UUID customerId, Pageable pageable);
     Page<Order> findByContactPhoneOrderByPlacedAtDesc(String phone, Pageable pageable);
     Page<Order> findAllByOrderByPlacedAtDesc(Pageable pageable);
@@ -44,6 +44,9 @@ public interface OrderRepo extends JpaRepository<Order, UUID> {
            "where o.status in :statuses and o.placedAt >= :from order by o.placedAt asc")
     List<Object[]> salesSince(@Param("statuses") Collection<Order.Status> statuses, @Param("from") Instant from);
 
-    @EntityGraph(attributePaths = {"items"})
+    /** No @EntityGraph on purpose: fetch-joining the items collection makes
+     *  Hibernate apply the LIMIT in memory (it loads every order first). The
+     *  service is transactional and default_batch_fetch_size is set, so the
+     *  six orders' items load lazily in one extra query instead. */
     List<Order> findTop6ByOrderByPlacedAtDesc();
 }

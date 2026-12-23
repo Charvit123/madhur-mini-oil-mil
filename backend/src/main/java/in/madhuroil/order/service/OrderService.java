@@ -11,6 +11,7 @@ import in.madhuroil.order.dto.OrderDtos.*;
 import in.madhuroil.order.repo.*;
 import in.madhuroil.payment.RazorpayService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -32,6 +33,7 @@ import java.util.*;
  * variant); discountAmount here stays available for a rare manual
  * adjustment but nothing computes it automatically.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class OrderService {
@@ -39,6 +41,8 @@ public class OrderService {
     private static final BigDecimal FREE_SHIPPING_OVER = new BigDecimal("1499");
     private static final BigDecimal FLAT_SHIPPING = new BigDecimal("79");
     private static final BigDecimal COD_FEE = new BigDecimal("40");
+    /** The checkout page promises cash on delivery "up to ₹5,000" — enforced here, not just in the UI. */
+    private static final BigDecimal COD_MAX_TOTAL = new BigDecimal("5000");
     /** Orders left in PENDING_PAYMENT this long are treated as abandoned and their stock is released. */
     private static final long ABANDON_AFTER_MINUTES = 30;
 
@@ -91,20 +95,23 @@ public class OrderService {
         }
 
         // 3. Shipping, computed here, never trusted from the client.
-        Order.DeliveryMethod delivery = Order.DeliveryMethod.valueOf(req.deliveryMethod());
-        Order.PaymentMethod paymentMethod = Order.PaymentMethod.valueOf(req.paymentMethod());
+        Order.DeliveryMethod delivery = parseEnum(Order.DeliveryMethod.class, req.deliveryMethod(), "delivery method");
+        Order.PaymentMethod paymentMethod = parseEnum(Order.PaymentMethod.class, req.paymentMethod(), "payment method");
         BigDecimal shipping = delivery == Order.DeliveryMethod.MILL_PICKUP || subtotal.compareTo(FREE_SHIPPING_OVER) >= 0
                 ? BigDecimal.ZERO : FLAT_SHIPPING;
         if (paymentMethod == Order.PaymentMethod.COD) shipping = shipping.add(COD_FEE);
 
         BigDecimal total = subtotal.add(shipping).max(BigDecimal.ZERO);
+        if (paymentMethod == Order.PaymentMethod.COD && total.compareTo(COD_MAX_TOTAL) > 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cash on delivery is available up to ₹5,000 — please pay online for this order");
+        }
 
         // 4. Link to a customer record — the authenticated one if logged in,
         //    otherwise find-or-create by phone so guest checkout still gets order history.
         Customer customer = resolveCustomer(authenticatedCustomerId, req.contactPhone(), req.contactName());
 
         Order order = Order.builder()
-                .orderNumber(orderNumbers.next())
+                .orderNumber(uniqueOrderNumber())
                 .customer(customer)
                 .contactName(req.contactName()).contactPhone(req.contactPhone()).contactEmail(req.contactEmail())
                 .shipLine1(req.shipLine1()).shipLine2(req.shipLine2()).shipCity(req.shipCity())
@@ -135,26 +142,39 @@ public class OrderService {
         return mapper.toDto(order, checkout);
     }
 
+    /**
+     * Called by the browser right after Razorpay Checkout reports success.
+     *
+     * Three things this deliberately does NOT do:
+     *  - Trust the client's order id on its own. The Razorpay order id in the
+     *    body must be the one this exact order was created with — otherwise a
+     *    customer could pay for a cheap order and replay its (valid)
+     *    signature against an expensive one.
+     *  - Change anything when the signature is wrong. A bad signature proves
+     *    nothing about whether the money moved, and letting an anonymous
+     *    caller flip an order to failed/cancelled would be a free way to
+     *    cancel other people's orders. The 30-minute abandonment sweep and
+     *    Razorpay's webhook are what settle an order that never verifies.
+     *  - Double-process. Calling it again for an already-paid order is a
+     *    no-op that returns the order.
+     */
     @Transactional
     public OrderDto verifyPayment(UUID orderId, VerifyPaymentRequest req) {
         Order order = orders.findById(orderId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No such order"));
 
-        boolean valid = razorpay.verifyPaymentSignature(req.razorpayOrderId(), req.razorpayPaymentId(), req.razorpaySignature());
-        Payment payment = payments.findByRazorpayOrderId(req.razorpayOrderId())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No payment record for this order"));
-
-        if (!valid) {
-            payment.setStatus(Payment.Status.FAILED);
-            payment.setFailureReason("Signature verification failed");
-            order.setStatus(Order.Status.PAYMENT_FAILED);
-            releaseStock(order);
+        if (order.getRazorpayOrderId() == null || !order.getRazorpayOrderId().equals(req.razorpayOrderId())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "This payment does not belong to this order");
+        }
+        if (!razorpay.verifyPaymentSignature(req.razorpayOrderId(), req.razorpayPaymentId(), req.razorpaySignature())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Payment could not be verified");
         }
 
-        payment.setRazorpayPaymentId(req.razorpayPaymentId());
+        Payment payment = payments.findByRazorpayOrderId(req.razorpayOrderId())
+                .filter(p -> p.getOrderId().equals(order.getId()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No payment record for this order"));
+
         payment.setRazorpaySignature(req.razorpaySignature());
-        payment.setStatus(Payment.Status.CAPTURED);
-        order.setStatus(Order.Status.PAID);
+        markPaid(order, payment, req.razorpayPaymentId());
         return mapper.toDto(order, null);
     }
 
@@ -163,24 +183,53 @@ public class OrderService {
      *  re-delivered webhooks for an already-CAPTURED payment are a no-op. */
     @Transactional
     public void handleWebhookEvent(String event, String razorpayOrderId, String razorpayPaymentId) {
+        if (event == null || razorpayOrderId == null) return;
         Payment payment = payments.findByRazorpayOrderId(razorpayOrderId).orElse(null);
-        if (payment == null || payment.getStatus() == Payment.Status.CAPTURED) return;
+        if (payment == null || payment.getStatus() == Payment.Status.CAPTURED
+                || payment.getStatus() == Payment.Status.REFUNDED) return;
 
         Order order = orders.findById(payment.getOrderId()).orElse(null);
         if (order == null) return;
 
         switch (event) {
-            case "payment.captured" -> {
-                payment.setStatus(Payment.Status.CAPTURED);
-                payment.setRazorpayPaymentId(razorpayPaymentId);
-                order.setStatus(Order.Status.PAID);
-            }
-            case "payment.failed" -> {
-                payment.setStatus(Payment.Status.FAILED);
-                order.setStatus(Order.Status.PAYMENT_FAILED);
-                releaseStock(order);
-            }
+            case "payment.captured", "order.paid" -> markPaid(order, payment, razorpayPaymentId);
+            // One failed attempt is not the end of the order: Razorpay Checkout
+            // lets the customer retry on the same Razorpay order, and the retry
+            // can succeed. So this only records the reason — the order stays
+            // PENDING_PAYMENT, and if nobody ever pays, the abandonment sweep
+            // cancels it and gives the stock back.
+            case "payment.failed" -> payment.setFailureReason("Razorpay reported a failed payment attempt");
             default -> { /* ignore other event types */ }
+        }
+    }
+
+    /** The one place an order becomes PAID, shared by the browser callback and
+     *  the webhook so they can't drift apart. */
+    private void markPaid(Order order, Payment payment, String razorpayPaymentId) {
+        // Already settled (or refunded) — a repeat call must never re-open it.
+        if (payment.getStatus() == Payment.Status.CAPTURED || payment.getStatus() == Payment.Status.REFUNDED) return;
+
+        // The customer paid after we had already cancelled the order and put
+        // its stock back (abandoned for 30+ minutes). Money has moved, so the
+        // order must become PAID regardless — try to take the stock again.
+        // If someone else bought it meanwhile, it still goes through as PAID
+        // and is logged for a human to sort out (ship late, or refund).
+        if (order.getStatus() == Order.Status.CANCELLED || order.getStatus() == Order.Status.PAYMENT_FAILED) {
+            for (OrderItem item : order.getItems()) {
+                if (variants.reserve(item.getVariantId(), item.getQuantity()) == 0) {
+                    log.warn("Order {} was paid after cancellation and {} is now short on stock — needs manual follow-up",
+                            order.getOrderNumber(), item.getSku());
+                }
+            }
+        }
+
+        payment.setRazorpayPaymentId(razorpayPaymentId);
+        payment.setFailureReason(null);
+        payment.setStatus(Payment.Status.CAPTURED);
+        if (order.getStatus() == Order.Status.PENDING_PAYMENT
+                || order.getStatus() == Order.Status.CANCELLED
+                || order.getStatus() == Order.Status.PAYMENT_FAILED) {
+            order.setStatus(Order.Status.PAID);
         }
     }
 
@@ -244,6 +293,25 @@ public class OrderService {
         return stuck.size();
     }
 
+    /** 5 random digits means a collision is unlikely, not impossible — and a
+     *  collision on the unique column would otherwise surface as a 500 after
+     *  stock was already reserved. */
+    private String uniqueOrderNumber() {
+        for (int i = 0; i < 10; i++) {
+            String candidate = orderNumbers.next();
+            if (!orders.existsByOrderNumber(candidate)) return candidate;
+        }
+        throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Could not allocate an order number, please try again");
+    }
+
+    private static <E extends Enum<E>> E parseEnum(Class<E> type, String value, String label) {
+        try {
+            return Enum.valueOf(type, value);
+        } catch (IllegalArgumentException | NullPointerException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown " + label + ": " + value);
+        }
+    }
+
     private void releaseStock(Order order) {
         for (OrderItem item : order.getItems()) {
             variants.reserve(item.getVariantId(), -item.getQuantity()); // negative qty = give back
@@ -292,14 +360,14 @@ public class OrderService {
         Pageable pageable = PageRequest.of(page, size);
         Page<Order> result = (status == null || status.isBlank())
                 ? orders.findAllByOrderByPlacedAtDesc(pageable)
-                : orders.findByStatusOrderByPlacedAtDesc(Order.Status.valueOf(status), pageable);
+                : orders.findByStatusOrderByPlacedAtDesc(parseEnum(Order.Status.class, status, "status"), pageable);
         return result.map(o -> mapper.toDto(o, null, refundInfoFor(o)));
     }
 
     @Transactional
     public OrderDto adminUpdateStatus(UUID id, String status) {
         Order o = orders.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No such order"));
-        Order.Status next = Order.Status.valueOf(status);
+        Order.Status next = parseEnum(Order.Status.class, status, "status");
         if (next == Order.Status.CANCELLED && o.getStatus() != Order.Status.CANCELLED) releaseStock(o);
         o.setStatus(next);
         return mapper.toDto(o, null);

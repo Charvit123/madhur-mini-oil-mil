@@ -27,7 +27,7 @@ public class PaymentWebhookController {
 
     @PostMapping("/webhook")
     public ResponseEntity<String> webhook(@RequestBody String rawBody,
-                                          @RequestHeader("X-Razorpay-Signature") String signature) {
+                                          @RequestHeader(value = "X-Razorpay-Signature", required = false) String signature) {
         if (!razorpay.verifyWebhookSignature(rawBody, signature)) {
             log.warn("Rejected webhook call with an invalid signature");
             return ResponseEntity.status(401).body("invalid signature");

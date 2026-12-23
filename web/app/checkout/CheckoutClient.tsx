@@ -3,7 +3,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { PackArt } from "@/components/PackArt";
 import { EmptyState } from "@/components/states/EmptyState";
-import { useCart, cartTotals } from "@/store/cart";
+import { useCart, cartTotals, COD_FEE, COD_MAX_TOTAL, FREE_SHIPPING_OVER, FLAT_SHIPPING } from "@/store/cart";
 import { money } from "@/lib/format";
 import { createOrder, verifyPayment, type CreateOrderRequest, type OrderDto } from "@/lib/order";
 import { loadRazorpayScript } from "@/lib/razorpay";
@@ -23,7 +23,7 @@ const PAYMENT_OPTIONS: [PaymentMethod, string, string][] = [
 
 export function CheckoutClient() {
   const { lines, clear } = useCart();
-  const { subtotal, shipping, total } = cartTotals(lines);
+  const { subtotal, shipping: standardShipping } = cartTotals(lines);
   const authToken = useAuth((s) => s.token);
   const savedCustomer = useAuth((s) => s.customer);
 
@@ -47,6 +47,14 @@ export function CheckoutClient() {
   const [deliveryMethod, setDeliveryMethod] = useState<"STANDARD" | "MILL_PICKUP">("STANDARD");
   const [pay, setPay] = useState<PaymentMethod>("UPI");
 
+  // Same arithmetic as OrderService#createOrder, so the figure on the Pay button
+  // is the figure Razorpay will actually charge (the server still has the last word).
+  const shippingBase = deliveryMethod === "MILL_PICKUP" || subtotal === 0 || subtotal >= FREE_SHIPPING_OVER ? 0 : FLAT_SHIPPING;
+  const codFee = pay === "COD" ? COD_FEE : 0;
+  const shipping = shippingBase + codFee;
+  const total = subtotal + shipping;
+  const codAvailable = subtotal + shippingBase + COD_FEE <= COD_MAX_TOTAL;
+
   if (!lines.length && step < 5) {
     return (
       <div className="mt-8">
@@ -61,6 +69,11 @@ export function CheckoutClient() {
     && address.city.trim().length > 0 && address.state.trim().length > 0 && PINCODE_RE.test(address.pincode);
 
   async function handlePay() {
+    if (pay === "COD" && !codAvailable) {
+      setErrorMsg("Cash on delivery is available up to ₹5,000. Please pay online for this order.");
+      setFailed(true);
+      return;
+    }
     setErrorMsg(null);
     setFailed(false);
     setPaying(true);
@@ -204,7 +217,7 @@ export function CheckoutClient() {
               <div className="mt-4 space-y-2.5">
                 <label className={`flex items-center gap-3 rounded-xl border p-4 ${deliveryMethod === "STANDARD" ? "border-ink bg-[#FFFDF8] shadow-[0_0_0_1px_rgb(36,27,20)]" : "border-line-2"}`}>
                   <input type="radio" name="dl" checked={deliveryMethod === "STANDARD"} onChange={() => setDeliveryMethod("STANDARD")} />
-                  <span><b>Standard, 2 to 5 days</b><br /><span className="text-sm text-ink-3">{shipping ? money(shipping) : "Free on this order"} · tins packed in corrugated outers</span></span>
+                  <span><b>Standard, 2 to 5 days</b><br /><span className="text-sm text-ink-3">{standardShipping ? money(standardShipping) : "Free on this order"} · tins packed in corrugated outers</span></span>
                 </label>
                 <label className={`flex items-center gap-3 rounded-xl border p-4 ${deliveryMethod === "MILL_PICKUP" ? "border-ink bg-[#FFFDF8] shadow-[0_0_0_1px_rgb(36,27,20)]" : "border-line-2"}`}>
                   <input type="radio" name="dl" checked={deliveryMethod === "MILL_PICKUP"} onChange={() => setDeliveryMethod("MILL_PICKUP")} />
@@ -222,12 +235,15 @@ export function CheckoutClient() {
             <div>
               <h3 className="text-[1.15rem]">Payment</h3>
               <div className="mt-4 space-y-2.5">
-                {PAYMENT_OPTIONS.map(([id, t, d]) => (
-                  <label key={id} className={`flex items-center gap-3 rounded-xl border p-4 ${pay === id ? "border-ink bg-[#FFFDF8] shadow-[0_0_0_1px_rgb(36,27,20)]" : "border-line-2"}`}>
-                    <input type="radio" name="pay" checked={pay === id} onChange={() => setPay(id)} />
-                    <span><b>{t}</b><br /><span className="text-sm text-ink-3">{d}</span></span>
-                  </label>
-                ))}
+                {PAYMENT_OPTIONS.map(([id, t, d]) => {
+                  const unavailable = id === "COD" && !codAvailable;
+                  return (
+                    <label key={id} className={`flex items-center gap-3 rounded-xl border p-4 ${unavailable ? "opacity-50" : ""} ${pay === id ? "border-ink bg-[#FFFDF8] shadow-[0_0_0_1px_rgb(36,27,20)]" : "border-line-2"}`}>
+                      <input type="radio" name="pay" checked={pay === id} disabled={unavailable} onChange={() => setPay(id)} />
+                      <span><b>{t}</b><br /><span className="text-sm text-ink-3">{unavailable ? "Not available for orders above ₹5,000" : d}</span></span>
+                    </label>
+                  );
+                })}
               </div>
               <p className="mt-3.5 rounded-xl bg-gold-tint px-4 py-3 text-sm text-[#6B4C06]">
                 {pay === "COD" ? "Pay in cash when the tin arrives." : "Payments run through Razorpay. Card details never touch our servers."}
@@ -289,7 +305,7 @@ export function CheckoutClient() {
                 </div>
               ))}
               <div className="mt-2 flex justify-between text-sm text-ink-2"><span>Subtotal</span><span>{money(subtotal)}</span></div>
-              <div className="flex justify-between text-sm text-ink-2"><span>Delivery</span><span>{shipping ? money(shipping) : "Free"}</span></div>
+              <div className="flex justify-between text-sm text-ink-2"><span>{codFee ? "Delivery + COD fee" : "Delivery"}</span><span>{shipping ? money(shipping) : "Free"}</span></div>
               <div className="mt-2 flex justify-between border-t border-line pt-3 text-lg font-bold"><span>To pay</span><span>{money(total)}</span></div>
               <p className="mt-2 text-xs text-ink-3">Final total is confirmed by the server at payment — this is an estimate.</p>
             </div>

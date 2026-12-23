@@ -25,5 +25,5 @@ public class Address {
     @NotBlank @Column(nullable = false, length = 100) private String state;
     @NotBlank @Pattern(regexp = "^\\d{6}$") @Column(nullable = false, length = 6) private String pincode;
 
-    @Column(name = "is_default", nullable = false) private boolean isDefault = false;
+    @Column(name = "is_default", nullable = false) @Builder.Default private boolean isDefault = false;
 }

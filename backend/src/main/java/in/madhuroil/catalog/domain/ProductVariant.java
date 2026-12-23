@@ -38,10 +38,10 @@ public class ProductVariant {
     @NotNull @DecimalMin("0.00")
     @Column(nullable = false, precision = 10, scale = 2) private BigDecimal price;   // GST inclusive
     @Column(precision = 10, scale = 2) private BigDecimal mrp;
-    @Column(name = "gst_rate", precision = 5, scale = 2) private BigDecimal gstRate = new BigDecimal("5.00");
+    @Column(name = "gst_rate", precision = 5, scale = 2) @Builder.Default private BigDecimal gstRate = new BigDecimal("5.00");
 
     @Min(0) @Column(nullable = false) private int stock;
-    @Min(0) @Column(name = "low_stock_threshold", nullable = false) private int lowStockThreshold = 10;
+    @Min(0) @Column(name = "low_stock_threshold", nullable = false) @Builder.Default private int lowStockThreshold = 10;
 
     @Column(name = "batch_code", length = 40) private String batchCode;
     @Column(name = "pressed_on") private LocalDate pressedOn;
@@ -51,14 +51,14 @@ public class ProductVariant {
     @CollectionTable(name = "variant_image", joinColumns = @JoinColumn(name = "variant_id"))
     @Column(name = "url", length = 500)
     @OrderColumn(name = "position")
-    private List<String> imageUrls = new ArrayList<>();
+    @Builder.Default private List<String> imageUrls = new ArrayList<>();
 
-    @Column(nullable = false) private boolean active = true;
+    @Column(nullable = false) @Builder.Default private boolean active = true;
 
     @Version private long version;   // optimistic lock, stops oversell on concurrent checkout
 
-    @Column(name = "created_at", nullable = false, updatable = false) private Instant createdAt = Instant.now();
-    @Column(name = "updated_at", nullable = false) private Instant updatedAt = Instant.now();
+    @Column(name = "created_at", nullable = false, updatable = false) @Builder.Default private Instant createdAt = Instant.now();
+    @Column(name = "updated_at", nullable = false) @Builder.Default private Instant updatedAt = Instant.now();
     @PreUpdate void touch() { this.updatedAt = Instant.now(); }
 
     @Transient public boolean isInStock()  { return active && stock > 0; }
