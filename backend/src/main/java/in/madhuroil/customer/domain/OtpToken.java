@@ -22,7 +22,7 @@ public class OtpToken {
     @Column(nullable = false, length = 10) private String phone;
     @Column(name = "code_hash", nullable = false, length = 100) private String codeHash;
     @Column(name = "expires_at", nullable = false) private Instant expiresAt;
-    @Column(nullable = false) private boolean consumed = false;
-    @Column(name = "attempt_count", nullable = false) private int attemptCount = 0;
-    @Column(name = "created_at", nullable = false, updatable = false) private Instant createdAt = Instant.now();
+    @Column(nullable = false) @Builder.Default private boolean consumed = false;
+    @Column(name = "attempt_count", nullable = false) @Builder.Default private int attemptCount = 0;
+    @Column(name = "created_at", nullable = false, updatable = false) @Builder.Default private Instant createdAt = Instant.now();
 }

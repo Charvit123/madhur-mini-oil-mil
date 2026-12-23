@@ -36,7 +36,7 @@ public class Payment {
     @Column(name = "refunded_amount", precision = 10, scale = 2) private BigDecimal refundedAmount;
     @Column(name = "razorpay_refund_id", length = 60) private String razorpayRefundId;
 
-    @Column(name = "created_at", nullable = false, updatable = false) private Instant createdAt = Instant.now();
-    @Column(name = "updated_at", nullable = false) private Instant updatedAt = Instant.now();
+    @Column(name = "created_at", nullable = false, updatable = false) @Builder.Default private Instant createdAt = Instant.now();
+    @Column(name = "updated_at", nullable = false) @Builder.Default private Instant updatedAt = Instant.now();
     @PreUpdate void touch() { this.updatedAt = Instant.now(); }
 }

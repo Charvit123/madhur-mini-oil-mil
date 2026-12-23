@@ -35,8 +35,8 @@ public class Packaging {
     @Column(name = "width_cm")  private Integer widthCm;
     @Column(name = "height_cm") private Integer heightCm;
 
-    @Column(name = "sort_order", nullable = false) private int sortOrder = 100;
-    @Column(nullable = false) private boolean active = true;
+    @Column(name = "sort_order", nullable = false) @Builder.Default private int sortOrder = 100;
+    @Column(nullable = false) @Builder.Default private boolean active = true;
 
     @Transient
     public String shortLabel() {

@@ -21,7 +21,7 @@ public class Review {
     private Product product;
 
     @Column(name = "order_id") private UUID orderId;
-    @Column(name = "verified_purchase", nullable = false) private boolean verifiedPurchase = false;
+    @Column(name = "verified_purchase", nullable = false) @Builder.Default private boolean verifiedPurchase = false;
 
     @NotBlank @Column(name = "author_name", nullable = false, length = 120) private String authorName;
     @Column(length = 120) private String city;
@@ -31,7 +31,7 @@ public class Review {
     @Column(columnDefinition = "text") private String body;
 
     @Enumerated(EnumType.STRING) @Column(nullable = false, length = 20)
-    private Status status = Status.PENDING;
+    @Builder.Default private Status status = Status.PENDING;
 
-    @Column(name = "created_at", nullable = false, updatable = false) private Instant createdAt = Instant.now();
+    @Column(name = "created_at", nullable = false, updatable = false) @Builder.Default private Instant createdAt = Instant.now();
 }

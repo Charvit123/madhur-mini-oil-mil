@@ -46,7 +46,17 @@ public class RazorpayService {
 
     public record CreatedOrder(String razorpayOrderId, long amountPaise, String currency) {}
 
+    /** False while the keys are still the "placeholder" defaults from application.yml. */
+    public boolean isConfigured() {
+        return keyId != null && !keyId.isBlank() && !keyId.contains("placeholder")
+                && keySecret != null && !keySecret.isBlank() && !keySecret.contains("placeholder");
+    }
+
     public CreatedOrder createOrder(String receipt, BigDecimal amountInRupees) {
+        if (!isConfigured()) {
+            throw new PaymentGatewayException(
+                    "Online payment is not set up on the server yet: RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET are missing. See RAZORPAY_SETUP.md.");
+        }
         long paise = convertToPaise(amountInRupees);
         ObjectNode body = mapper.createObjectNode();
         body.put("amount", paise);
@@ -139,6 +149,7 @@ public class RazorpayService {
     }
 
     public static class PaymentGatewayException extends RuntimeException {
+        public PaymentGatewayException(String message) { super(message); }
         public PaymentGatewayException(String message, Throwable cause) { super(message, cause); }
     }
 }

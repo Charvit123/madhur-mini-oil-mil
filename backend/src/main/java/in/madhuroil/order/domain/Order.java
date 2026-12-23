@@ -46,16 +46,16 @@ public class Order {
     @Column(name = "ship_state", nullable = false, length = 100) private String shipState;
     @Column(name = "ship_pincode", nullable = false, length = 6) private String shipPincode;
 
-    @Enumerated(EnumType.STRING) @Column(nullable = false, length = 20) private DeliveryMethod deliveryMethod = DeliveryMethod.STANDARD;
+    @Enumerated(EnumType.STRING) @Column(nullable = false, length = 20) @Builder.Default private DeliveryMethod deliveryMethod = DeliveryMethod.STANDARD;
     @Enumerated(EnumType.STRING) @Column(nullable = false, length = 20) private PaymentMethod paymentMethod;
-    @Enumerated(EnumType.STRING) @Column(nullable = false, length = 20) private Status status = Status.PENDING_PAYMENT;
+    @Enumerated(EnumType.STRING) @Column(nullable = false, length = 20) @Builder.Default private Status status = Status.PENDING_PAYMENT;
 
     @Column(nullable = false, precision = 10, scale = 2) private BigDecimal subtotal;
     @Column(name = "shipping_fee", nullable = false, precision = 10, scale = 2) private BigDecimal shippingFee;
     // Not coupon-driven — discounting happens at the catalogue level (each
     // ProductVariant's price vs mrp). This stays as a plain admin-settable
     // amount for the rare manual adjustment, defaulting to zero.
-    @Column(name = "discount_amount", nullable = false, precision = 10, scale = 2) private BigDecimal discountAmount = BigDecimal.ZERO;
+    @Column(name = "discount_amount", nullable = false, precision = 10, scale = 2) @Builder.Default private BigDecimal discountAmount = BigDecimal.ZERO;
     @Column(nullable = false, precision = 10, scale = 2) private BigDecimal total;
 
     @Column(name = "razorpay_order_id", length = 60) private String razorpayOrderId;
@@ -64,7 +64,7 @@ public class Order {
     @Builder.Default
     private List<OrderItem> items = new ArrayList<>();
 
-    @Column(name = "placed_at", nullable = false, updatable = false) private Instant placedAt = Instant.now();
-    @Column(name = "updated_at", nullable = false) private Instant updatedAt = Instant.now();
+    @Column(name = "placed_at", nullable = false, updatable = false) @Builder.Default private Instant placedAt = Instant.now();
+    @Column(name = "updated_at", nullable = false) @Builder.Default private Instant updatedAt = Instant.now();
     @PreUpdate void touch() { this.updatedAt = Instant.now(); }
 }

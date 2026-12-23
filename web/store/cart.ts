@@ -17,7 +17,10 @@ interface CartState {
 }
 
 export const FREE_SHIPPING_OVER = 1499;
-const FLAT_SHIPPING = 79;
+export const FLAT_SHIPPING = 79;
+/** Mirrors OrderService on the backend — the server recomputes every figure, these only make the page's estimate match it. */
+export const COD_FEE = 40;
+export const COD_MAX_TOTAL = 5000;
 
 export const useCart = create<CartState>()(
   persist(

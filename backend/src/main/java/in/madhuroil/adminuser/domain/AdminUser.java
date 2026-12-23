@@ -34,13 +34,13 @@ public class AdminUser {
     private String fullName;
 
     @Enumerated(EnumType.STRING) @Column(nullable = false, length = 20)
-    private Role role = Role.ADMIN;
+    @Builder.Default private Role role = Role.ADMIN;
 
     @Column(nullable = false)
-    private boolean active = true;
+    @Builder.Default private boolean active = true;
 
     @Column(name = "created_at", nullable = false, updatable = false)
-    private Instant createdAt = Instant.now();
+    @Builder.Default private Instant createdAt = Instant.now();
 
     @Column(name = "last_login_at")
     private Instant lastLoginAt;

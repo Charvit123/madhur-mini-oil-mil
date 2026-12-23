@@ -5,6 +5,38 @@ is maintained by Claude alongside every commit — including small/minor
 changes — so the history of *why* something changed is never lost, even
 across sessions that don't share memory with each other.
 
+## 2026-12-23 — Payment/order hardening, Razorpay setup guide, checkout totals
+
+Audit of the whole order + payment path before wiring Razorpay test mode.
+Checked against a real Postgres 16: all five Flyway migrations apply cleanly
+and seed 3 oils, 3 products, 11 variants, 10 packagings and the `admin` account.
+**Not run here** (hosts blocked in the sandbox): Maven build, Next.js build, live Razorpay calls —
+these edits were syntax-checked only, so run `mvn compile` and `npm run typecheck` locally.
+
+**Backend**
+- **Lombok `@Builder` ignored field defaults** — added `@Builder.Default` to 45 fields across 11 entities.
+  Without it `Order.placedAt`, `Payment.createdAt` etc. were inserted as NULL (NOT NULL violation → order
+  creation and admin "create oil/product" failed) and builder-created `Customer.active` was false.
+- **verifyPayment** now requires the Razorpay order id to belong to *that* order (previously a valid
+  payment for one order could mark any other order paid); a bad signature no longer changes any state;
+  repeat calls are no-ops. Shared `markPaid` used by both browser callback and webhook.
+- **Webhook**: null-safe; `payment.failed` no longer cancels the order and releases stock (customers can
+  retry on the same Razorpay order); a payment arriving after the 30-min cancellation re-reserves stock.
+- **COD** limit of ₹5,000 enforced server-side; bad enum values (delivery/payment/status) return 400, not 500.
+- **Order numbers**: retry on collision (only 90k possible values on a unique column).
+- `GET /api/orders/by-number/**` is now ADMIN-only (guessable number + customer PII).
+- `GlobalExceptionHandler` + `server.error.include-message: always` so the storefront shows real reasons
+  instead of "Request failed (400)"; Razorpay outages return a friendly 502/503.
+- Razorpay: 5s/20s timeouts, `RAZORPAY_BASE_URL` override (for tests), clear message when keys are unset.
+- Dashboard recent-orders query no longer uses an entity graph (avoided in-memory pagination).
+- `scripts/hash-password.sh` rewritten (Python `crypt` no longer exists in 3.13).
+
+**Frontend**
+- Checkout totals now match the server: free delivery for mill pickup, +₹40 COD fee; COD option is
+  disabled above ₹5,000.
+
+**Docs**: new `RAZORPAY_SETUP.md` (test keys → env → webhook → test cards → going live).
+
 ## 2026-09-30 — Fix admin panel: navbar/footer leak, Customers/Payments built out, Inventory/Reviews made editable
 
 Follow-up to the admin CRUD build-out, after the user tested it live and
